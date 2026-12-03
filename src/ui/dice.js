@@ -12,7 +12,7 @@
    as before for the target side(s), everything outside the part goes back to where it was, then every value in the part
    moves only `amt` of the way toward the new roll (stepped values round, switches flip with chance amt; on Sound each
    wavetable is replaced with chance amt). On Sound the guards (level match, sine and loudness guards) run again. */
-const SEQ_P = ['sqdens', 'sqspeed', 'sqoct', 'sqgate', 'sqprob'];   // what the Seq dice roll besides the notes
+const SEQ_P = ['sqdens', 'sqspeed', 'sqoct', 'sqgate', 'sqprob', 'sqshape', 'sqrhy', 'sqrange', 'sqchords'];   // what the Seq dice roll besides the notes
 const AMP_KEYS = new Set(['aatk', 'adec', 'asus', 'arel', 'menv']);
 const FILT_KEYS = new Set(['cutoff', 'reso', 'mode', 'envamt', 'keytrack', 'fatk', 'fdec', 'fsus', 'frel']);
 const isFxD = d => d.kind === 'fx' || d.key === 'mfx' || d.key === 'mwet', isSeqD = d => !!d.seq || d.group === 'Sequencer';
@@ -71,7 +71,12 @@ function rollSeq(side, amt) {
   for (const k of sides) for (const key of ['sqgate', 'sqprob']) if (!state.locks[key]) { const i = IX[key], to = rv(DEFS[i], k); state[k][i] += (to - state[k][i]) * Math.min(1, amt); }
   if (amt >= 0.9) { if (sides.length === 2) randSeqs(); else randSeqSide(sides[0]); return; }
   for (const k of sides) {
-    const q = state.seq[k], fresh = cloneSeq(q);
+    const q = state.seq[k];
+    if (q.gen) {   // a generated sequence keeps its seed below the far end: its knobs move toward a new roll, and it reshapes
+      for (const key of GEN_P) if (!state.locks[key]) { const i = IX[key]; state[k][i] = quant(DEFS[i], state[k][i] + (genRand(key) - state[k][i]) * amt); }
+      continue;
+    }
+    const fresh = cloneSeq(q);
     randNotes(fresh);
     q.steps.forEach((st, i) => {
       if (rnd() < amt) st.note = fresh.steps[i].note;
@@ -132,8 +137,8 @@ function pathAt(P, x) {
       state.seq = JSON.parse(JSON.stringify(base.seq));
       for (const k of ['A', 'B']) {
         const q = state.seq[k], pq = P.part[k];
-        q.steps.forEach((st, i) => { if (pq.steps[i] && x / 0.85 > P.useq[k][i]) { st.note = pq.steps[i].note; st.on = pq.steps[i].on; st.vel = pq.steps[i].vel; } });
-        if (P.what === 'seq') for (const key of SEQ_P) state[k][IX[key]] = base[k][IX[key]];
+        if (!q.gen) q.steps.forEach((st, i) => { if (pq.steps[i] && x / 0.85 > P.useq[k][i]) { st.note = pq.steps[i].note; st.on = pq.steps[i].on; st.vel = pq.steps[i].vel; } });
+        if (P.what === 'seq') for (const key of SEQ_P) { const i = IX[key]; state[k][i] = q.gen && GEN_P.includes(key) ? quant(DEFS[i], base[k][i] + (full[k][i] - base[k][i]) * x / 0.85) : base[k][i]; }   // a generated sequence reshapes as the die travels: its four knobs glide toward the new roll
       }
     }
   }

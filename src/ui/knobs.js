@@ -201,10 +201,12 @@ const liveCache = {};
 function liveKnobs() {
   if (typeof devView !== 'undefined' && devView) return DEFS.map((_, i) => i);
   const desk = document.body.classList.contains('desk'), tab = typeof curTab === 'undefined' ? 'synth' : curTab, rack = typeof rackOpen !== 'undefined' && rackOpen;
-  const key = (desk ? 'desk' : tab) + (rack ? '+rack' : '');
+  const sqEl = document.getElementById('sq'), sqOpen = !!sqEl && sqEl.classList.contains('open');   // the sequence editor's knobs, while it is open
+  const key = (desk ? 'desk' : tab) + (rack ? '+rack' : '') + (sqOpen ? '+sq' : '');
   return liveCache[key] || (liveCache[key] = DEFS.map((d, i) => i).filter(i => {
     if (DEFS[i].opts) return false;
-    const el = $('k' + i), p = el && el.closest('.panel'); if (!p) return false;
+    const el = $('k' + i); if (el && el.closest('#pk_gen')) return sqOpen;
+    const p = el && el.closest('.panel'); if (!p) return false;
     if (el.closest('.rack') && !rack) return false;
     return desk || p.dataset.panel === tab;
   }));
@@ -326,7 +328,7 @@ DEFS.forEach((d, i) => { if (!d.opts) bindKnob(i); });
 {
   const put = (box, keys) => keys.forEach(k => $(box).appendChild($('k' + IX[k]).closest('.kn')));
   put('pk_synth', ['wpos', 'harm', 'o1.unison', 'glide']); put('pk_filt', ['cutoff', 'reso', 'envamt', 'mode']); put('pk_amp', ['aatk', 'adec', 'asus', 'arel', 'menv']); $('k' + IX.menv).closest('.kn').style.display = 'none';   // the Envelope macro is hidden and rests at 50%
-  put('pk_fx', ['mfx', 'mwet', 'dmix', 'mmix', 'dlmix', 'rvmix']); put('pk_seq', ['pattern', 'sqdens', 'sqoct', 'sqgate', 'sqprob', 'sqspeed']);
+  put('pk_fx', ['mfx', 'mwet', 'dmix', 'mmix', 'dlmix', 'rvmix']); put('pk_seq', ['pattern', 'sqdens', 'sqoct', 'sqgate', 'sqprob', 'sqspeed']); put('pk_gen', ['sqshape', 'sqrhy', 'sqrange', 'sqchords']);   // the generator's knobs live in the sequence editor
   for (const [k, name] of [['mfx', 'Intensity'], ['mwet', 'Wet'], ['dmix', 'Drive'], ['mmix', 'Mod'], ['dlmix', 'Delay'], ['rvmix', 'Reverb']]) $('k' + IX[k]).closest('.kn').querySelector('.kname').textContent = name;   // four mixes side by side need their effect's name
  $('k' + IX.sqspeed).closest('.kn').style.display = 'none';   // Speed is fixed at 1x and its knob hidden (2026-11-23)
   $('patKnob').remove();
@@ -354,7 +356,7 @@ function syncPair() {
   const w = IX.wpos; if (w === undefined) return;
   if (state.links.wpos) state.A[oi(0, 'posB')] = state.B[oi(0, 'posB')] = state.A[oi(0, 'posA')];   // linked: one position for both tables
   state.A[w] = state.A[oi(0, 'posA')]; state.B[w] = state.A[oi(0, 'posB')];
-  for (const key of ['sqdens', 'sqoct']) if (state.links[key]) state.B[IX[key]] = state.A[IX[key]];   // linked Density or Octave: B follows A after a roll
+  for (const key of ['sqdens', 'sqoct', 'sqshape', 'sqrhy', 'sqrange', 'sqchords']) if (state.links[key]) state.B[IX[key]] = state.A[IX[key]];   // linked Density or Octave: B follows A after a roll
 }
 // write Position's two handles into the two table positions
 function pushPair(i) {

@@ -170,6 +170,7 @@ function assignThresholds(list) {
 let seqCache = null;
 function buildSeq() {
   if (seqCache) return seqCache;
+  syncGen('A'); syncGen('B');   // generated sides follow their seed and knobs (sequencer/generator.js)
   const A = state.seq.A, B = state.seq.B, fA = 1, fB = 1;   // Speed is gone from the player's view and stays at 1x (2026-11-23); the parameter remains so patches load
   const dA = stepPos(A).total * fA, dB = stepPos(B).total * fB;
   let loop = dA / gcd(dA, dB) * dB;
@@ -193,5 +194,5 @@ function buildSeq() {
   return seqCache;
 }
 function sendSeq() { if (ready) { const s = buildSeq(); send({ type:'seq', seq: { events: s.events, loop: s.loop, scale: s.scale } }); } }
-function seqChanged() { seqCache = null; sendSeq(); drawLanes(); if (sq.classList.contains('open')) drawRoll(); if (typeof syncScaleUI === 'function') syncScaleUI(); save(); }
+function seqChanged() { seqCache = null; syncGen('A'); syncGen('B'); sendSeq(); drawLanes(); if (sq.classList.contains('open')) drawRoll(); if (typeof syncScaleUI === 'function') syncScaleUI(); save(); }
 

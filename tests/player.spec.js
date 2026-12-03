@@ -450,3 +450,66 @@ test('Seq: Octave runs two octaves each way (two up is rare) and an older patch 
   expect(r.notes[0]).toBeGreaterThan(70); expect(r.notes[1]).toBeGreaterThan(r.notes[0] * 0.3); expect(r.notes[1]).toBeLessThan(r.notes[0] * 0.7); expect(r.notes[2]).toBe(0);
   expect(r.len).toEqual([1, 1, true, true]);
 });
+
+test('Chance is locked, linked and 100% by default, also for a patch saved before', async ({ page }) => {
+  await openSynth(page);
+  const fresh = await page.evaluate(() => { for (let k = 0; k < 5; k++) bulk(() => { rollAll(1); rollSeq('M', 1); }); return [state.locks.sqprob, state.links.sqprob, state.A[IX.sqprob], state.B[IX.sqprob]]; });
+  expect(fresh).toEqual([true, true, 1, 1]);
+  const saved = await page.evaluate(async () => { save(); await new Promise(r => setTimeout(r, 600)); const s = JSON.parse(localStorage.getItem('diptych-v5')); s.ver = 6; s.A[s.ids.indexOf('sqprob')] = 0.6; delete s.locks.sqprob; delete s.links.sqprob; return JSON.stringify(s); });
+  await openSynth(page, { storage: { 'diptych-v5': saved }, dev: false });
+  expect(await page.evaluate(() => { $('undo').click(); return [state.locks.sqprob, state.links.sqprob, state.A[IX.sqprob], state.B[IX.sqprob]]; })).toEqual([true, true, 1, 1]);
+});
+
+test('the sequence generator: a seed and four live knobs; related results as a knob turns; drawn notes stay until New; Clear leaves a plain pattern', async ({ page }) => {
+  await openSynth(page, { dev: false });
+  const r = await page.evaluate(() => {
+    const out = {}, P = (o = {}) => ({ seed: 0.37, shift: 0, n: 16, root: 2, scale: 'Dorian', shape: 0.5, rhy: 0.5, range: 1.5, chords: 2, ...o });
+    const notes = st => st.map(s => (s.on ? s.note : 0)), same = (a, b) => a.filter((x, i) => x === b[i]).length / a.length;
+    const base = notes(genSteps(P()));
+    out.repeat = same(base, notes(genSteps(P()))); out.otherSeed = same(base, notes(genSteps(P({ seed: 0.38 }))));
+    out.near = same(base, notes(genSteps(P({ shape: 0.56 })))); out.far = same(base, notes(genSteps(P({ shape: 1, rhy: 0, chords: 0 }))));
+    // every scale and length: in the scale, a note on the first step, at least three notes, nothing above E5
+    out.ok = true;
+    for (const scale of Object.keys(SCALES)) for (const n of [5, 16, 32]) for (let k = 0; k < 12; k++) {
+      const p = P({ scale, n, seed: Math.random(), shape: Math.random(), rhy: Math.random(), range: 0.5 + 2.5 * Math.random(), chords: Math.floor(Math.random() * 4) }), st = genSteps(p), pcs = scalePcs(p);
+      if (st.length !== n || !st[0].on || st.filter(s => s.on).length < 3 || st.some(s => s.on && (!pcs.has(((s.note % 12) + 12) % 12) || s.note > 76 || s.note < 24))) out.ok = false;
+    }
+    // one chord against four: the arpeggio's notes all belong to the first chord, or not
+    const arp1 = genSteps(P({ shape: 0, chords: 0 })), arp4 = genSteps(P({ shape: 0, chords: 2 }));
+    out.chords = [new Set(arp1.filter(s => s.on).map(s => s.note % 12)).size <= 4, same(notes(arp1), notes(arp4)) < 1];
+    // straight against syncopated: more notes on the eighths when straight
+    const onEighths = rhy => { let c = 0; for (let k = 0; k < 40; k++) genSteps(P({ seed: k / 41, rhy })).forEach((s, i) => { if (s.on && i % 2 === 0) c++; }); return c; };
+    out.rhythm = onEighths(0) > onEighths(1) * 1.15;
+    // live: a new launch's sequences are generated; a knob reshapes its side; a drawn note stays; New starts again; arrows shift
+    out.gen = [!!state.seq.A.gen, !!state.seq.B.gen, state.seq.A.rate === R16];
+    state.locks = {}; openSeq('A');
+    out.shown = [...document.querySelectorAll('#pk_gen .knob')].filter(k => k.offsetParent).length;
+    const A = () => JSON.stringify(notes(state.seq.A.steps)), B0 = JSON.stringify(state.seq.B.steps), a0 = A();
+    setParam('A', IX.sqchords, state.A[IX.sqchords] > 0.5 ? 0 : 1); setParam('A', IX.sqshape, state.A[IX.sqshape] > 0.5 ? 0 : 1);
+    out.live = [A() !== a0, JSON.stringify(state.seq.B.steps) === B0];
+    const mine = [3, 4, 5].map(d => degNote(state.seq.A, d) + 12).find(x => x !== state.seq.A.steps[0].note);   // a note in the scale that the generator did not put there
+    state.seq.A.steps[0].note = mine; state.seq.A.steps[0].on = true; seqChanged();
+    setParam('A', IX.sqrhy, 0.13); setParam('A', IX.sqrange, 0.9);
+    out.drawn = [state.seq.A.steps[0].note === mine, Object.keys(state.seq.A.gen.ov).length];
+    const before = A(), want = state.seq.A.steps.map((_, i, st) => notes(st)[(i - 1 + st.length) % st.length]);
+    document.querySelector('[data-rot="A"][data-dir="1"]').click();
+    out.shift = A() === JSON.stringify(want); setParam('A', IX.sqrange, 0.9001); setParam('A', IX.sqrange, 0.9); out.shiftHolds = A() === JSON.stringify(want);
+    const u0 = undoStack.length, seed0 = state.seq.A.gen.seed, knobs0 = GEN_P.map(k => state.A[IX[k]]).join();
+    $('sqNew').click();
+    out.fresh = [state.seq.A.gen.seed !== seed0, Object.keys(state.seq.A.gen.ov).length, undoStack.length - u0, GEN_P.map(k => state.A[IX[k]]).join() === knobs0];
+    $('sqClear').click(); const empty = A(); setParam('A', IX.sqshape, 0.42);
+    out.clear = [!state.seq.A.gen, A() === empty, $('pk_gen').classList.contains('off'), !document.getElementById('genSheet'), !document.getElementById('sqRate')];
+    // the Seq dice: a full roll gives a new seed; part of the way, the knobs glide and the seed stays
+    $('sqNew').click(); const s1 = state.seq.A.gen.seed, sh1 = state.A[IX.sqshape];
+    const Pth = makePath('seq', 'A'); pathAt(Pth, 0.4); const mid = [state.seq.A.gen.seed === s1, state.A[IX.sqshape]];
+    pathAt(Pth, 1); out.dice = [mid[0], mid[1] !== sh1 || Pth.full.A[IX.sqshape] === sh1, state.seq.A.gen.seed !== s1];
+    return out;
+  });
+  expect(r.repeat).toBe(1); expect(r.otherSeed).toBeLessThan(0.7); expect(r.near).toBeGreaterThan(0.7); expect(r.far).toBeLessThan(r.near);
+  expect(r.ok).toBe(true); expect(r.chords).toEqual([true, true]); expect(r.rhythm).toBe(true);
+  expect(r.gen).toEqual([true, true, true]); expect(r.shown).toBe(4); expect(r.live).toEqual([true, true]);
+  expect(r.drawn[0]).toBe(true); expect(r.drawn[1]).toBeGreaterThan(0);
+  expect(r.shift).toBe(true); expect(r.shiftHolds).toBe(true);
+  expect(r.fresh).toEqual([true, 0, 1, true]); expect(r.clear).toEqual([true, true, true, true, true]);
+  expect(r.dice).toEqual([true, true, true]);
+});

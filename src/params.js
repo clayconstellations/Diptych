@@ -114,6 +114,12 @@ DEFS.push({ ...P_('sqprob', 'Chance', 0, 1, 'lin', 1, 1), id:'sqprob', group:'Se
    at half, normal or double speed, Octave moves it down or up. The sequencer model reads them (sequencer/model.js). */
 [P_('sqdens', 'Density', 0, 1, 'lin', 1, 1), P_('sqspeed', 'Speed', 0, 2, 'int', 1, 1), P_('sqoct', 'Octave', -2, 2, 'int', 0, 0)]
   .forEach(p => DEFS.push({ ...p, id: p.key, group:'Sequence', seq: true }));
+/* The sequence generator's knobs (2026-12-03), one setting per side like Density: a generated sequence is worked out from
+   its seed and these four, so turning one reshapes the sequence that side has (sequencer/generator.js).
+   Shape: strict arpeggio (0%) to free melody (100%). Rhythm: straight (0%) to syncopated (100%). Range: how far the notes
+   reach, in octaves. Chords: how many chords the loop moves through (1, 2, 4 or 8). */
+[P_('sqshape', 'Shape', 0, 1, 'lin', 0.2, 0.7), P_('sqrhy', 'Rhythm', 0, 1, 'lin', 0.5, 0.8), P_('sqrange', 'Range', 0.5, 3, 'lin', 1.5, 1.5), P_('sqchords', 'Chords', 0, 3, 'int', 0, 1)]
+  .forEach(p => DEFS.push({ ...p, id: p.key, group:'Sequence', seq: true }));
 const IX = {}; DEFS.forEach((d, i) => { IX[d.id] = i; });
 // index of an oscillator parameter: oi(0, 'wave') -> IX['o1.wave']; effect parameters are IX.dlmix and so on
 const oi = (s, key) => IX[`o${s + 1}.${key}`];
@@ -122,6 +128,7 @@ const pct = v => Math.round(v * 100) + '%';
 const FM_RATIOS = [0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];   // OscFM.RATIOS
 const FMT = {
   sqswing: pct, sqgate: pct, sqprob: pct, wpos: pct, menv: pct, mbright: pct, mfx: pct, mwet: pct, harm: pct,
+  sqshape: pct, sqrhy: pct, sqrange: v => v.toFixed(1) + ' oct', sqchords: v => ['1 chord', '2 chords', '4 chords', '8 chords'][v],
   sqdens: pct, sqspeed: v => ['½×', '1×', '2×'][v], sqoct: v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v) + ' oct',
   fmx: v => (v < 0.005 ? 'All A' : v > 0.995 ? 'All B' : Math.round(v * 100) + '% B'),
   fpitch: v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v) + ' st',

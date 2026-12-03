@@ -375,3 +375,9 @@ body:not(.desk) .pviz{min-height:48px}
 #swingBox b{font-size:13px} .tpair small{text-transform:uppercase}
 @media (max-width:640px){ .gpre{flex:1 1 0} .tpair .bpm{min-width:42px} }
 #sqLenBox{margin-bottom:0;touch-action:none} #swingBox{touch-action:none}
+/* ===== fourteenth pass (2026-12-03): the sequence generator's knobs in the editor ===== */
+.genknobs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));justify-items:center;gap:4px;max-width:520px;margin:2px 0 6px}
+.genknobs .kn{width:auto;min-width:0} .genknobs .knob{width:58px;height:58px}
+.genknobs .kab{display:none} .genknobs .kwrap{margin-bottom:20px} body:not(.dev) .genknobs .kwrap .icons,.genknobs .kwrap .icons{display:flex;bottom:-21px;gap:6px}
+.genknobs .kname{font-size:.58rem;letter-spacing:.06em} .genknobs .kval{color:var(--mc)}
+.genknobs.off{opacity:.4}

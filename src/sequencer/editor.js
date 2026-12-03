@@ -1,14 +1,11 @@
 /* ---------- piano roll editor ---------- */
 const sq = $('sq'), roll = $('roll'), velCv = $('velCv');
 let sqSide = 'A', rollDrag = null;
-$('sqRate').innerHTML = RATES.map((r, i) => `<option value="${i}">${r[0]}</option>`).join('');
-$('sqChord').innerHTML = Object.keys(CHORDS).map(n => `<option>${n}</option>`).join('');
-$('sqMode').innerHTML = MODES.map(n => `<option>${n}</option>`).join('');
 const cur = () => state.seq[sqSide];
 function openSeq(side) {
   sqSide = side || sqSide;
   sq.classList.add('open'); sq.classList.toggle('b', sqSide === 'B');
-  syncSeqControls(); drawRoll(); drawLanes();
+  syncSeqControls(); updateKnobs(); drawRoll(); drawLanes();
   $('sqDone').focus({ preventScroll:true });
 }
 function closeSeq() { sq.classList.remove('open'); $('seqEdit').focus({ preventScroll:true }); }
@@ -20,7 +17,7 @@ function syncSeqControls() {
   const s = cur(); fixSeq(s);
   const dn = Math.round(seqDensity(s) * 100); $('sqDens').value = dn; $('sqDensVal').textContent = dn + '%';
   setPill($('sqSide'), sqSide === 'A' ? 0 : 1);
-  $('sqRate').value = s.rate;
+  $('pk_gen').classList.toggle('off', !s.gen);   // a plain (drawn or older) pattern: the knobs do nothing until New
   $('sqLen').textContent = s.n16; $('sqLenBox').setAttribute('aria-valuenow', s.n16);
   $('sqOther').textContent = `Copy to ${sqSide === 'A' ? 'B' : 'A'}`;
 }
@@ -45,7 +42,6 @@ function snapToScale(s) {
   s.steps.forEach(st => { for (let d = 0; d < 12; d++) { if (pcs.has(((st.note - d) % 12 + 12) % 12)) { st.note -= d; break; } if (pcs.has((st.note + d) % 12)) { st.note += d; break; } } });
 }
 function editSeq(fn) { pushUndo(); fn(cur()); syncSeqControls(); seqChanged(); }
-$('sqRate').addEventListener('change', () => editSeq(s => { s.rate = +$('sqRate').value; fitSlots(s, true); }));
 function setScale(root, scale) {   // shared by both sides
   ['A', 'B'].forEach(k => { const q = state.seq[k]; q.root = root; q.scale = scale; snapToScale(q); });
 }
@@ -60,87 +56,21 @@ function setScale(root, scale) {   // shared by both sides
 ['pointerdown', 'keydown'].forEach(t => $('sqDens').addEventListener(t, () => pushUndo()));
 $('sqDens').addEventListener('input', () => { setParam(sqSide, IX.sqdens, $('sqDens').value / 100); $('sqDensVal').textContent = $('sqDens').value + '%'; });
 // shift the whole pattern one step, wrapping around the loop
-function rotateSeq(s, dir) { if (dir < 0) s.steps.push(s.steps.shift()); else s.steps.unshift(s.steps.pop()); s.rot = ((s.rot || 0) + dir + s.steps.length) % s.steps.length; }
+function rotateSeq(s, dir) {
+  const n = s.steps.length;
+  if (dir < 0) s.steps.push(s.steps.shift()); else s.steps.unshift(s.steps.pop()); s.rot = ((s.rot || 0) + dir + n) % n;
+  if (s.gen) { s.gen.shift = ((s.gen.shift || 0) + dir + n) % n; const ov = {}; for (const i of Object.keys(s.gen.ov || {})) ov[(+i + dir + n) % n] = s.gen.ov[i]; s.gen.ov = ov; s.gen.sig = JSON.stringify({ ...JSON.parse(s.gen.sig || '{}'), shift: s.gen.shift }); }   // a generated sequence shifts with its drawn notes
+}
 $('sqLeft').addEventListener('click', () => editSeq(s => rotateSeq(s, -1)));
 $('sqRight').addEventListener('click', () => editSeq(s => rotateSeq(s, 1)));
 // the Seq tab's arrows beside lanes A and B shift that side's pattern a step, so you can watch what it does to Now (2026-11-25)
 document.querySelectorAll('[data-rot]').forEach(b => b.addEventListener('click', () => { pushUndo(); rotateSeq(state.seq[b.dataset.rot], +b.dataset.dir); if (sq.classList.contains('open')) syncSeqControls(); seqChanged(); }));
-let genType = 'Arp';
-function setGen(t) {
-  genType = t;
-  setPill($('genPill'), t === 'Arp' ? 0 : 1);
-  $('arpRow').hidden = t !== 'Arp'; $('riffRow').hidden = t !== 'Riff';
-}
-onPill($('genPill'), k => setGen(k ? 'Riff' : 'Arp'));
-setGen('Arp');
-$('sqGen').addEventListener('click', () => editSeq(s => genFromControls(s)));
-$('sqClear').addEventListener('click', () => editSeq(s => s.steps.forEach(st => { st.on = false; })));
-/* random tools: each regenerates the current side's pattern */
+$('sqClear').addEventListener('click', () => editSeq(s => { delete s.gen; s.steps.forEach(st => { st.on = false; }); }));   // Clear leaves a plain pattern to draw in
+// New: a new seed for this side. The knobs stay where you put them (the Seq dice roll those too).
+$('sqNew').addEventListener('click', () => editSeq(s => newGen(s, false)));
 const pick = a => a[Math.floor(Math.random() * a.length)];
-// with the oscillator already shifted up an octave, keep generated patterns within two octaves
-// if any Wavetable slot is pitched up an octave or more on either side, generated patterns stay within 2 octaves
-const octCap = () => (WT_SLOTS.some(s => ['A', 'B'].some(k => MorphEngine.denorm(DEFS[oi(s, 'pitch')], state[k][oi(s, 'pitch')]) >= 12)) ? 2 : 3);
-function randArpSettings() {   // now: random generator settings, Arp or Riff
-  setGen(Math.random() < 0.5 ? 'Arp' : 'Riff');
-  $('sqChord').value = pick(Object.keys(CHORDS)); $('sqMode').value = pick(MODES);
-  const o = Math.random(); $('sqOct').value = String(Math.min(octCap(), o < 0.45 ? 1 : o < 0.9 ? 2 : 3));   // three octaves only rarely
-  $('rfStyle').value = pick(['Motif', 'Pedal', 'Cells']); $('rfOct').value = String(1 + Math.floor(Math.random() * 2)); $('rfSync').value = Math.round(Math.random() * 100);
-}
-const genFromControls = s => (genType === 'Riff' ? riff(s, $('rfStyle').value, +$('rfOct').value, $('rfSync').value / 100) : generate(s, $('sqChord').value, $('sqMode').value, +$('sqOct').value));
-
-/* Riff generator
-   Motif: a short motif, repeated, varied, then answered (call and response over four cells).
-   Pedal: a low root repeated, with notes jumping out above it.
-   Cells: rhythmic groups (3+3+2 and friends), each starting a new note.
-   Syncopation pushes onsets off the beat and toward odd groupings. */
-function riff(s, style, octs, sync) {
-  const R = Math.random, n = s.steps.length, ns = SCALES[s.scale].length, span = Math.max(2, ns * octs);
-  const out = s.steps.map(st => ({ on: false, note: 48 + s.root, len: 1, vel: 0.75, dur: st.dur }));
-  const walk = (d, big) => Math.max(0, Math.min(span - 1, d + Math.round((R() * 2 - 1) * (big ? ns * 0.6 : 2.4))));
-  const cellRhythm = len => {
-    const on = Array.from({ length: len }, (_, i) => R() < (i % 2 ? 0.2 + 0.55 * sync : 0.75 - 0.4 * sync));
-    if (R() < sync * 0.6) on[0] = false;   // skip the downbeat now and then
-    if (!on.some(Boolean)) on[Math.floor(R() * len)] = true;
-    return on;
-  };
-  const put = (i, d, vel) => { if (i < n) { out[i] = { ...out[i], on: true, note: tame(degNote(s, d)), vel }; } };
-  if (style === 'Motif') {
-    const cl = Math.max(2, Math.ceil(n / 4)), rh = cellRhythm(cl);
-    let d = Math.floor(R() * Math.min(ns, span)); const motif = rh.map(on => (on ? (d = walk(d, false)) : null));
-    const shift = R() < 0.5 ? 2 : -1, answer = motif.map((x, i) => (x === null ? null : i >= cl / 2 ? walk(x, true) : x));
-    const answerRh = R() < 0.5 ? rh : cellRhythm(cl);
-    [motif, motif, motif.map(x => (x === null ? null : Math.max(0, Math.min(span - 1, x + shift)))), answer].forEach((m, c) => {
-      (c === 3 ? answerRh : rh).forEach((on, i) => { const x = m[i] ?? motif.find(v => v !== null) ?? 0; if (on) put(c * cl + i, x, i === 0 || (i === 1 && !rh[0]) ? 1 : 0.7 + R() * 0.2); });
-    });
-  } else if (style === 'Pedal') {
-    const groups = sync > 0.5 ? [3, 3, 2] : [2, 2];
-    let i = 0, g = 0;
-    while (i < n) {
-      const len = groups[g++ % groups.length];
-      for (let k = 0; k < len && i + k < n; k++) {
-        const on = k === 0 || R() < 0.35 + 0.3 * (1 - sync);
-        if (!on) continue;
-        if (k === 0 && R() < 0.3) put(i + k, ns + Math.floor(R() * Math.max(1, span - ns)), 1);   // jump out above the pedal
-        else put(i + k, 0, k === 0 ? 0.95 : 0.7);
-      }
-      i += len;
-    }
-  } else {
-    const sets = sync > 0.5 ? [[3, 3, 2], [3, 3, 3, 3, 4], [3, 2, 3]] : [[2, 2, 4], [4, 2, 2], [3, 3, 2]];
-    const groups = pick(sets); let i = 0, g = 0, d = Math.floor(R() * Math.min(ns, span));
-    while (i < n) {
-      const len = groups[g++ % groups.length]; d = walk(d, R() < 0.2);
-      put(i, d, 1);
-      for (let k = 1; k < len; k++) if (R() < 0.45) put(i + k, R() < 0.3 && d + ns < span ? d + ns : d, 0.65);
-      i += len;
-    }
-  }
-  // 95% of riffs start on the very first beat
-  if (!out[0].on && R() < 0.95) { const first = out.find(x => x.on); out[0] = { ...out[0], on: true, note: first ? first.note : tame(degNote(s, 0)), vel: 1 }; }
-  s.steps = out;
-}
 function randNotes(s) {
-  const n = SCALES[s.scale].length, span = n * Math.min(+$('sqOct').value, octCap()), P = stepPos(s);
+  const n = SCALES[s.scale].length, span = n * 2, P = stepPos(s);
   let d = Math.floor(Math.random() * span);
   s.steps = s.steps.map((old, i) => {
     const beat = P.pos[i] % 48 === 0;
@@ -158,7 +88,6 @@ function randSeqs() {
   setScale(state.locks.seqRoot ? state.seq.A.root : Math.floor(Math.random() * 12), state.locks.seqScale ? state.seq.A.scale : pick(Object.keys(SCALES)));   // a locked key or scale stays
   ['A', 'B'].forEach(k => fullSeqRandom(state.seq[k]));
 }
-$('rzNotes').addEventListener('click', () => editSeq(randNotes));
 // top bar: new patterns for one side (keeps the shared scale) or both (new scale too)
 // main-page sequence dice and launch: new rate, new generator settings (Arp or Riff), rhythm, velocity,
 // and a density that leans high (never below 50%, 2026-11-06; it was 30%)
@@ -192,19 +121,13 @@ function randSpeedOct(q) {
   state[k][IX.sqspeed] = norm(DEFS[IX.sqspeed], 1);
   const o = Math.random(); state[k][IX.sqoct] = norm(DEFS[IX.sqoct], o < 0.04 ? -2 : o < 0.14 ? -1 : o > 0.985 ? 2 : o > 0.89 ? 1 : 0);   // two octaves up is rare (1.5%)
 }
-function fullSeqRandom(q) { fixSeq(q); randRate(q); roomForNotes(q); randArpSettings(); genFromControls(q); randRhythm(q); randVel(q); setSeqDensity(q, highDensity()); randSpeedOct(q); shapeRandom(q); }
+// a whole new sequence for a side: a new seed and new generator knobs (2026-12-03; it was a rate, an Arp or Riff, then random rests and velocities)
+function fullSeqRandom(q) { fixSeq(q); newGen(q, true); setSeqDensity(q, highDensity()); randSpeedOct(q); shapeRandom(q); }
 function randSeqSide(k) { fullSeqRandom(state.seq[k]); }
-$('rzVel').addEventListener('click', () => editSeq(randVel));
-// 2026-11-26: quick rates far more often (1/16 40%, Mixed 28%, 1/8 16%, dotted 1/8 8%, 1/4 5%, dotted 1/4 3%); they were equally likely
-function randRate(s) { const x = Math.random(); s.rate = x < 0.4 ? 4 : x < 0.68 ? MIXED : x < 0.84 ? 2 : x < 0.92 ? 3 : x < 0.97 ? 0 : 1; fitSlots(s, true); }
-$('rzRate').addEventListener('click', () => editSeq(randRate));
-$('rzArp').addEventListener('click', () => editSeq(s => { randArpSettings(); genFromControls(s); }));
-function randAllSide(s) { randRate(s); roomForNotes(s); randArpSettings(); genFromControls(s); randRhythm(s); randVel(s); setSeqDensity(s, 0.5 + 0.5 * Math.random()); shapeRandom(s); }
-$('rzAll').addEventListener('click', () => { pushUndo(); randAllSide(cur()); refreshSeqKnobs(); syncSeqControls(); seqChanged(); });
 $('sqOther').addEventListener('click', () => copySeq(sqSide, sqSide === 'A' ? 'B' : 'A'));
 
 // copy a whole sequence to the other side (from the bottom pane), with its Density, Speed and Octave; the scale is shared anyway
-const SEQ_KEYS = ['sqdens', 'sqspeed', 'sqoct'];
+const SEQ_KEYS = ['sqdens', 'sqspeed', 'sqoct', ...GEN_P];
 function copySeqTo(from, to) { state.seq[to] = cloneSeq(state.seq[from]); SEQ_KEYS.forEach(k => { state[to][IX[k]] = state[from][IX[k]]; }); }
 const refreshSeqKnobs = () => SEQ_KEYS.forEach(k => updateKnob(IX[k]));
 const copySeq = (from, to) => { pushUndo(); copySeqTo(from, to); refreshSeqKnobs(); if (ready) sendState(); if (sq.classList.contains('open')) syncSeqControls(); seqChanged(); };
@@ -216,7 +139,7 @@ const copySeq = (from, to) => { pushUndo(); copySeqTo(from, to); refreshSeqKnobs
 function capturePattern(side, noUndo) {
   if (!noUndo) pushUndo();
   const s = buildSeq(), mm = resolveNorm(IX.pattern), n16 = Math.max(1, Math.min(MAXSTEPS, Math.round(s.loop / 12)));
-  const q = cloneSeq(state.seq[side]); q.rate = R16; q.n16 = n16; q.rot = 0;
+  const q = cloneSeq(state.seq[side]); q.rate = R16; q.n16 = n16; q.rot = 0; delete q.gen;   // captured notes are plain notes
   q.steps = Array.from({ length: n16 }, () => ({ on: false, note: 48 + q.root, len: 1, vel: 0.75, dur: 12 }));
   s.events.forEach(e => {
     const k = Math.round(e.tick / 12); if (k >= n16) return;
@@ -230,11 +153,5 @@ function capturePattern(side, noUndo) {
   refreshSeqKnobs(); updateKnob(IX.pattern); if (sq.classList.contains('open')) syncSeqControls(); seqChanged();
 }
 
-/* The editor's layout (2026-11-23): the roll comes first under one strip (side, rate, steps, shift, Generate); the
-   generators and random tools are a sheet that closes once it has made something; the help is behind "?". */
-const closeGen = () => { $('genSheet').hidden = true; };
-$('sqGenOpen').addEventListener('click', () => { $('genSheet').hidden = false; $('genDone').focus({ preventScroll: true }); });
-$('genDone').addEventListener('click', closeGen);
-$('genSheet').addEventListener('click', e => { if (e.target === $('genSheet') || e.target.closest('#sqGen, #rzNotes, #rzVel, #rzRate, #rzArp, #rzAll')) closeGen(); });
+/* The editor's layout (2026-12-03): one strip (side, steps, shift, New), the generator's four knobs, then the roll */
 $('sqHelpBtn').addEventListener('click', () => { const h = $('sqHelp'); h.hidden = !h.hidden; $('sqHelpBtn').setAttribute('aria-expanded', String(!h.hidden)); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('genSheet').hidden) closeGen(); });

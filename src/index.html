@@ -183,49 +183,22 @@
     </div>
     <div class="edrow sqstrip">
       <button type="button" class="pill" id="sqSide" role="switch" aria-checked="false" aria-label="Side being edited: A or B"><span>Side A</span><span>Side B</span></button>
-      <select id="sqRate" aria-label="Rate"></select>
       <span class="key bpm" id="sqLenBox" role="slider" tabindex="0" aria-label="Steps, drag up or down, or use arrow keys" aria-valuemin="1" aria-valuemax="32" aria-valuenow="16"><b id="sqLen">16</b><small>Steps</small></span>
       <span class="opt"><button type="button" id="sqLeft" aria-label="Shift pattern one step earlier">←</button><button type="button" id="sqRight" aria-label="Shift pattern one step later">→</button></span>
-      <button type="button" id="sqGenOpen">Generate</button>
+      <button type="button" id="sqNew" aria-label="New sequence for this side">New</button>
     </div>
+    <div class="knobs genknobs" id="pk_gen"></div>
     <canvas id="roll" aria-label="Piano roll: tap to add or remove notes, drag a note sideways to change its length"></canvas>
     <canvas id="velCv" aria-label="Velocity: drag to set how hard each step plays"></canvas>
     <div class="edrow">
       <button type="button" id="sqClear">Clear</button>
       <button type="button" id="sqOther">Copy to B</button>
     </div>
-    <p class="ednote" id="sqHelp" hidden>The strip sets the side you edit, the rate that places notes over the sixteenth grid, the number of steps (drag the box up or down), and shifts the pattern a step. Tap an empty cell to add a note, or drag across to paint several. Tap a note to remove it, or drag it sideways to change its length. Notes never overlap: a long note stops where the next one starts. The lane below sets how hard each step plays. Generate opens the Arp and Riff generators and the random tools. Density, Octave, Gate and Chance are on the Seq tab; Key and Swing are at the top.</p>
+    <p class="ednote" id="sqHelp" hidden>The strip sets the side you edit and the number of steps (drag the box up or down), and shifts the pattern a step. New makes a new sequence for that side. The four knobs then reshape it, for A and for B: Shape from a strict arpeggio to a free melody, Rhythm from straight to syncopated, Range how far the notes reach, Chords how many chords the loop moves through. Notes you draw stay as drawn until the next New; Clear leaves a plain empty pattern that the knobs no longer change. Tap an empty cell to add a note, or drag across to paint several. Tap a note to remove it, or drag it sideways to change its length. Notes never overlap: a long note stops where the next one starts. The lane below sets how hard each step plays. Density, Octave, Gate and Chance are on the Seq tab; Key and Swing are at the top.</p>
     <span hidden><input type="range" id="sqDens" min="0" max="100" value="100" aria-label="Density"><b id="sqDensVal">100%</b></span>
   </div>
 </div>
 
-<div class="sheet" id="genSheet" role="dialog" aria-modal="true" aria-labelledby="genTitle" hidden>
-  <div class="sheetcard">
-    <div class="edhead"><h2 id="genTitle">Generate</h2><button type="button" class="key" id="genDone">Done</button></div>
-    <div class="edrow">
-      <button type="button" class="pill" id="genPill" role="switch" aria-checked="false" aria-label="Generator: arp or riff"><span>Arp</span><span>Riff</span></button>
-      <span class="spacer"></span>
-      <button type="button" id="sqGen">Generate</button>
-    </div>
-    <div class="edrow" id="arpRow">
-      <select id="sqChord" aria-label="Chord"></select>
-      <select id="sqMode" aria-label="Arp order"></select>
-      <select id="sqOct" aria-label="Octaves"><option value="1">1 oct</option><option value="2" selected>2 oct</option><option value="3">3 oct</option></select>
-    </div>
-    <div class="edrow" id="riffRow" hidden>
-      <select id="rfStyle" aria-label="Riff style"><option>Motif</option><option>Pedal</option><option>Cells</option></select>
-      <select id="rfOct" aria-label="Range"><option value="1">1 oct</option><option value="2" selected>2 oct</option></select>
-      <span class="opt"><span class="lbl">Syncopation</span><input type="range" id="rfSync" min="0" max="100" value="50" aria-label="Syncopation"></span>
-    </div>
-    <div class="setrow"><span class="lbl">Random</span><div class="edrow">
-      <button type="button" id="rzNotes">Notes</button>
-      <button type="button" id="rzVel">Velocity</button>
-      <button type="button" id="rzRate">Rate</button>
-      <button type="button" id="rzArp">Generator</button>
-      <button type="button" id="rzAll">All</button>
-    </div></div>
-  </div>
-</div>
 
 <script>
 // @include engine/engine.js
@@ -258,6 +231,7 @@
 // @include ui/rack.js
 // @include ui/layout.js
 // @include ui/keyboard.js
+// @include sequencer/generator.js
 // @include sequencer/model.js
 // @include sequencer/transport.js
 // @include sequencer/editor.js
